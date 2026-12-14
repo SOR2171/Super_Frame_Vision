@@ -7,6 +7,14 @@
     <string name="home_sn">Home</string>
 
     <string name="choose_file_button">Choose File or Drag it here</string>
+    <string name="choose_file_btn">Choose Files</string>
+    <string name="choose_folder_btn">Frame Sequence</string>
+    <string name="drop_zone_hint">Drag &amp; drop files, or drop a folder to batch import</string>
+    <string name="home_queue_empty">Queue is empty. Add files or a frame sequence folder to start.</string>
+    <string name="home_editing_process_type">Select a processing mode above for "%1$s"</string>
+    <string name="home_cd_file_item">Media file</string>
+    <string name="home_cd_folder_item">Frame sequence folder</string>
+    <string name="home_cd_delete_item">Remove from queue</string>
     <string name="welcome_title">Welcome to SFV:</string>
     <string name="welcome_body">Now, first select the file, then choose the processing method, and finally click start. Don't forget to check the settings.\nInterrupted tasks can be resumed, and existing data will be automatically recognized even if the file is renamed.</string>
 

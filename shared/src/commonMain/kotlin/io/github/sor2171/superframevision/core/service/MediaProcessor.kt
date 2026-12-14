@@ -7,9 +7,14 @@ import io.github.sor2171.superframevision.core.entity.Models
 import io.github.sor2171.superframevision.core.entity.VideoFormat
 import io.github.sor2171.superframevision.core.utils.Const
 import io.github.sor2171.superframevision.core.utils.FileUtils
+import io.github.sor2171.superframevision.core.utils.extensionLower
+import io.github.sor2171.superframevision.core.utils.isDirectory
 import io.github.sor2171.superframevision.core.utils.isFile
+import io.github.sor2171.superframevision.core.utils.listSortedImageFiles
+import io.github.sor2171.superframevision.core.utils.resolveUniqueDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -86,7 +91,7 @@ class MediaProcessor private constructor(
             } else {
                 "$baseName.${format.extension}"
             }
-            val outputDirectory = videoOutputDir ?: inputPath.parent!!
+            val outputDirectory = videoOutputDir ?: inputPath.parent ?: inputPath
             return MediaProcessor(
                 inputPath,
                 outputDirectory / outputFileName,
@@ -148,6 +153,11 @@ class MediaProcessor private constructor(
     }
 
     fun detectDimensions(path: Path = sourcePath): Pair<Int, Int>? {
+        val targetPath = if (path.isDirectory()) {
+            listSortedImageFiles(path).firstOrNull() ?: return null
+        } else {
+            path
+        }
         try {
             val result = FFmpegRunner.ffprobe(
                 "-v error",
@@ -157,7 +167,7 @@ class MediaProcessor private constructor(
                 "stream=width,height",
                 "-of",
                 "default=noprint_wrappers=1",
-                quotePath(path)
+                quotePath(targetPath)
             )
             if (result.isNullOrBlank()) return null
             val lines = result.lines().filter { it.isNotBlank() }
@@ -180,6 +190,7 @@ class MediaProcessor private constructor(
     }
 
     fun detectSceneTransitions(threshold: Double): List<Int> {
+        if (sourcePath.isDirectory()) return emptyList()
         try {
             val fps = detectInputFrameRate() ?: return emptyList()
             val result = FFmpegRunner.execute(
@@ -239,6 +250,95 @@ class MediaProcessor private constructor(
             FileUtils.getOutputStream(extractedMarker) { }
         }
         return success
+    }
+
+    /**
+     * Stages a frame-sequence directory into [outputDirP] as sequentially numbered `%06d.jpg` files.
+     * Supports common image formats (png, jpg, jpeg, webp, bmp, tiff) sorted naturally by name.
+     */
+    suspend fun prepareFramesFromDirectory(
+        outputDirP: KProperty1<MediaProcessor, Path> = MediaProcessor::originFrameDir,
+    ): Boolean {
+        val outputDir = solveWorkFolder(outputDirP)
+        FileUtils.createDirectories(outputDir)
+        val extractedMarker = tmpDir / ".extracted"
+        val existingFrames = FileUtils.list(outputDir).filter { it.name.endsWith(".jpg") }
+        if (extractedMarker.isFile() && existingFrames.isNotEmpty()) {
+            println("帧序列已存在，跳过导入: $outputDir (${existingFrames.size} 帧)")
+            return true
+        }
+
+        if (checkOddContinuity()) {
+            println("帧序列已就绪于 $inferredFrameDir，跳过导入")
+            return true
+        }
+
+        val imageFiles = listSortedImageFiles(sourcePath)
+        if (imageFiles.isEmpty()) {
+            println("帧序列目录中未找到支持的图片文件: $sourcePath")
+            return false
+        }
+
+        println("正在导入帧序列至 $outputDir (共 ${imageFiles.size} 帧)")
+        clearDirectory(outputDir)
+
+        for ((index, srcPath) in imageFiles.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val destPath = outputDir / String.format("%06d.jpg", index + 1)
+            val ext = srcPath.extensionLower()
+            if (ext == "jpg" || ext == "jpeg") {
+                FileUtils.copy(srcPath, destPath)
+            } else {
+                val converted = FileUtils.convertImageToJpg(srcPath, destPath)
+                if (!converted) {
+                    FFmpegRunner.execute(
+                        "-y",
+                        "-i",
+                        quotePath(srcPath),
+                        "-q:v 2",
+                        quotePath(destPath)
+                    )
+                }
+            }
+
+            val size = FileSystem.SYSTEM.metadataOrNull(destPath)?.size ?: 0L
+            if (!destPath.isFile() || size <= 0L) {
+                println("导入帧失败: $srcPath -> $destPath")
+                return false
+            }
+        }
+
+        FileUtils.getOutputStream(extractedMarker) { }
+        return true
+    }
+
+    /**
+     * Exports processed `.jpg` frames from [finishDirLambda] into a unique `output` subdirectory
+     * inside [sourcePath], avoiding collisions with existing folders (`output`, `output_1`, ...).
+     */
+    fun exportFramesToDirectory(
+        finishDirLambda: MediaProcessor.() -> Path
+    ): Path? {
+        val finishDir = finishDirLambda(this)
+        val sortedFrames = FileUtils.list(finishDir)
+            .filter { it.name.endsWith(".jpg", ignoreCase = true) }
+            .sortedBy { it.name.substringBeforeLast(".").toIntOrNull() ?: 0 }
+
+        if (sortedFrames.isEmpty()) {
+            println("未找到可导出的输出帧: $finishDir")
+            return null
+        }
+
+        val outputDir = resolveUniqueDirectory(sourcePath, Const.OUTPUT_DIR)
+        FileUtils.createDirectories(outputDir)
+
+        sortedFrames.forEachIndexed { index, frameFile ->
+            val targetFile = outputDir / String.format("%06d.jpg", index + 1)
+            FileUtils.move(frameFile, targetFile)
+        }
+
+        println("帧序列输出已保存至: $outputDir (共 ${sortedFrames.size} 帧)")
+        return outputDir
     }
 
     fun renumberToOdd(

@@ -7,5 +7,6 @@ import okio.Path
 data class QueueFile(
     val path: Path,
     val processType: ProcessType,
+    val isFrameSequence: Boolean = false,
     val isProcessing: MutableState<Boolean> = mutableStateOf(false)
 )
