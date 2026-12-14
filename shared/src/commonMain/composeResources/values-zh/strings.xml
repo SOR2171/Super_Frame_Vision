@@ -8,6 +8,14 @@
     <string name="home_sn">首页</string>
 
     <string name="choose_file_button">选择文件或拖拽至此</string>
+    <string name="choose_file_btn">选择文件</string>
+    <string name="choose_folder_btn">选择文件夹</string>
+    <string name="drop_zone_hint">拖拽文件至此，或拖入文件夹批量导入视频</string>
+    <string name="home_queue_empty">队列为空，请添加文件或选择帧序列文件夹</string>
+    <string name="home_editing_process_type">请在上方工具栏选择「%1$s」的处理方法</string>
+    <string name="home_cd_file_item">媒体文件</string>
+    <string name="home_cd_folder_item">帧序列文件夹</string>
+    <string name="home_cd_delete_item">从队列移除</string>
     <string name="welcome_title">欢迎使用SFV：</string>
     <string name="welcome_body">现在，先选择文件，再选择处理方法，\n最后点击开始，别忘了查看设置。\n任务中断后可继续运行，即使文件改名也能自动识别原数据并继续。</string>
 

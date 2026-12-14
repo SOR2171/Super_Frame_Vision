@@ -83,7 +83,6 @@ fun App() {
             scope = coroutineScope,
             queueFileList = queueFileList,
             getSettings = ::usableSettings,
-            getProcessType = { chosenProcessType },
             onProcessingStateChange = { isProcessing = it },
             onTaskProgressChange = { total, completed, startTime, remaining ->
                 ncnnTaskTotal = total
@@ -174,12 +173,22 @@ fun App() {
                     when (screen) {
                         Screens.Home -> HomeScreen(
                             addProcessQueue = { queueFileList.add(it) },
-                            removeQueueFile = { queueFileList.remove(it) },
+                            removeQueueFileAt = { index ->
+                                if (index in queueFileList.indices) {
+                                    queueFileList.removeAt(index)
+                                }
+                            },
+                            updateQueueFileProcessType = { index, newType ->
+                                if (index in queueFileList.indices) {
+                                    queueFileList[index] = queueFileList[index].copy(processType = newType)
+                                }
+                            },
                             changeProcessType = { chosenProcessType = it },
                             cancelJob = processor::cancel,
                             processStart = processor::start,
                             queueFileList = queueFileList,
                             filePickerLauncher = filePickerLauncher,
+                            directoryPickerLauncher = directoryPickerLauncher,
                             chosenProcessType = chosenProcessType,
                             isProcessing = isProcessing
                         )
