@@ -97,9 +97,65 @@ actual object FileUtils {
     actual suspend fun copy(sourcePath: Path, targetPath: Path) {
         withContext(Dispatchers.IO) {
             try {
+                targetPath.parent?.let { fileSystem.createDirectories(it) }
                 fileSystem.copy(sourcePath, targetPath)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    actual suspend fun convertImageToJpg(
+        sourcePath: Path,
+        targetPath: Path,
+        quality: Float
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val sourceImage = fileSystem.read(sourcePath) {
+                javax.imageio.ImageIO.read(this.inputStream())
+            } ?: return@withContext false
+
+            val rgbImage = if (sourceImage.type == java.awt.image.BufferedImage.TYPE_INT_RGB) {
+                sourceImage
+            } else {
+                java.awt.image.BufferedImage(
+                    sourceImage.width,
+                    sourceImage.height,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB
+                ).also { converted ->
+                    val g = converted.createGraphics()
+                    try {
+                        g.drawImage(sourceImage, 0, 0, null)
+                    } finally {
+                        g.dispose()
+                    }
+                }
+            }
+
+            try {
+                getOutputStream(targetPath) { sink ->
+                    val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpg").next()
+                    try {
+                        javax.imageio.ImageIO.createImageOutputStream(sink.outputStream()).use { ios ->
+                            writer.output = ios
+                            val writeParam = writer.defaultWriteParam
+                            writeParam.compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+                            writeParam.compressionQuality = quality.coerceIn(0f, 1f)
+                            writer.write(null, javax.imageio.IIOImage(rgbImage, null, null), writeParam)
+                        }
+                    } finally {
+                        writer.dispose()
+                    }
+                }
+                true
+            } finally {
+                if (rgbImage !== sourceImage) {
+                    rgbImage.flush()
+                }
+                sourceImage.flush()
+            }
+        } catch (e: Exception) {
+            println("ImageIO conversion failed for $sourcePath: ${e.message}")
+            false
         }
     }
 

@@ -11,8 +11,15 @@ object Const {
     const val UPSCALED_FRAME_DIR = "upscaled"
     const val INFERRED_FRAME_DIR = "inferred"
     const val DATA_DIR = "data"
+    const val OUTPUT_DIR = "output"
     const val FULL_APP_NAME = "Super Frame Vision"
     const val SHORT_APP_NAME = "SFV"
+
+    val SUPPORTED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff")
+    val SUPPORTED_VIDEO_EXTENSIONS = setOf(
+        "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm",
+        "m4v", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "rmvb", "vob"
+    )
 
     const val GITHUB_LINK = "https://github.com/SOR2171/Super_Frame_Vision"
     const val BILIBILI_LINK = "https://space.bilibili.com/398577276"

@@ -6,6 +6,7 @@ import io.github.sor2171.superframevision.core.entity.ProcessType
 import io.github.sor2171.superframevision.core.entity.QueueFile
 import io.github.sor2171.superframevision.core.utils.FileUtils
 import io.github.sor2171.superframevision.core.utils.SettingsRepository
+import io.github.sor2171.superframevision.core.utils.getDirectoryContentHash
 import io.github.sor2171.superframevision.core.utils.getFileHeadTailHash
 import io.github.sor2171.superframevision.core.utils.isFile
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,6 @@ class ProcessLauncher(
     private val scope: CoroutineScope,
     private val queueFileList: SnapshotStateList<QueueFile>,
     private val getSettings: () -> SettingsRepository.OverallSettings,
-    private val getProcessType: () -> ProcessType,
     private val onProcessingStateChange: (Boolean) -> Unit,
     private val onTaskProgressChange: (total: Int, completed: Int, startTime: TimeMark?, remainingTime: Duration?) -> Unit = { _, _, _, _ -> }
 ) {
@@ -89,9 +89,13 @@ class ProcessLauncher(
                     try {
                         val settings = getSettings()
                         val tmpDir = settings.workingDir.getPath()
-                        val chosenProcessType = getProcessType()
-                        val currentHash = getFileHeadTailHash(queueFile.path)
-                        check(currentHash != null) { "Failed to get file hash for ${queueFile.path}" }
+                        val taskProcessType = queueFile.processType
+                        val currentHash = if (queueFile.isFrameSequence) {
+                            getDirectoryContentHash(queueFile.path)
+                        } else {
+                            getFileHeadTailHash(queueFile.path)
+                        }
+                        check(currentHash != null) { "Failed to get source hash for ${queueFile.path}" }
                         val taskInfoFile = tmpDir / "task_info.json"
 
                         val existingVideoInfo = FileUtils.list(tmpDir).firstOrNull {
@@ -106,7 +110,7 @@ class ProcessLauncher(
                             }
                             if (cached != null &&
                                 cached.sourcePath == queueFile.path.toString() &&
-                                cached.processType == chosenProcessType.name &&
+                                cached.processType == taskProcessType.name &&
                                 cached.sourceHash == currentHash
                             ) {
                                 println("检测到缓存中的文件与当前任务一致，继续使用原数据")
@@ -122,7 +126,7 @@ class ProcessLauncher(
                         if (!isSameTask) {
                             val taskInfo = TaskInfo(
                                 sourcePath = queueFile.path.toString(),
-                                processType = chosenProcessType.name,
+                                processType = taskProcessType.name,
                                 sourceHash = currentHash
                             )
                             FileUtils.write(taskJson.encodeToString(taskInfo), taskInfoFile)
@@ -141,82 +145,18 @@ class ProcessLauncher(
                             customOutputDir,
                             onTaskProgress = ::updateTaskProgress
                         ).use { mediaProcessor ->
-                            println("开始处理：$chosenProcessType ${queueFile.path}")
+                            println("开始处理：$taskProcessType ${queueFile.path}")
 
-                            when (chosenProcessType) {
-                                ProcessType.ImageSR -> {
-                                    mediaProcessor.processSuperResolution(
-                                        Models.REAL_A3_2,
-                                        settings.vulkanDevice,
-                                        1,
-                                        queueFile.path,
-                                        queueFile.path.parent!!
-                                    )
-                                }
-
-                                ProcessType.VideoSR -> {
-                                    check(mediaProcessor.extractFrames())
-                                    { "Failed to extract frames" }
-                                    mediaProcessor.processSuperResolution(
-                                        Models.REAL_A3_2,
-                                        settings.vulkanDevice,
-                                        settings.upscaleThread
-                                    )
-                                    check(
-                                        mediaProcessor.encodeToVideo(
-                                            options = encodingOptions
-                                        ) { this.upscaledFrameDir }
-                                    )
-                                    { "Failed to encode video" }
-                                }
-
-                                ProcessType.VideoFI -> {
-                                    val originalFrameRate = mediaProcessor.detectInputFrameRate()
-                                        ?: error("Failed to detect input frame rate")
-                                    check(mediaProcessor.extractFrames())
-                                    { "Failed to extract frames" }
-                                    check(mediaProcessor.renumberToOdd(MediaProcessor::originFrameDir))
-                                    { "Failed to renumber frames" }
-                                    mediaProcessor.inferLeftFrames(
-                                        Models.RIFE4_26,
-                                        settings.vulkanDevice,
-                                        settings.inferThread
-                                    )
-                                    check(
-                                        mediaProcessor.encodeToVideo(
-                                            originalFrameRate * 2,
-                                            options = encodingOptions
-                                        ) { this.inferredFrameDir }
-                                    )
-                                    { "Failed to encode video" }
-                                }
-
-                                ProcessType.VideoSRFI -> {
-                                    val originalFrameRate = mediaProcessor.detectInputFrameRate()
-                                        ?: error("Failed to detect input frame rate")
-                                    check(mediaProcessor.extractFrames())
-                                    { "Failed to extract frames" }
-                                    check(mediaProcessor.renumberToOdd(MediaProcessor::originFrameDir))
-                                    { "Failed to renumber frames" }
-                                    mediaProcessor.inferLeftFrames(
-                                        Models.RIFE4_26,
-                                        settings.vulkanDevice,
-                                        settings.inferThread
-                                    )
-                                    mediaProcessor.processSuperResolution(
-                                        Models.REAL_A3_2,
-                                        settings.vulkanDevice,
-                                        settings.upscaleThread,
-                                        originFrameDir = mediaProcessor.inferredFrameDir,
-                                        upscaledFrameDir = mediaProcessor.upscaledFrameDir
-                                    )
-                                    check(
-                                        mediaProcessor.encodeToVideo(
-                                            originalFrameRate * 2,
-                                            options = encodingOptions
-                                        ) { this.upscaledFrameDir })
-                                    { "Failed to encode video" }
-                                }
+                            if (queueFile.isFrameSequence) {
+                                runFrameSequenceTask(mediaProcessor, taskProcessType, settings)
+                            } else {
+                                runFileTask(
+                                    mediaProcessor,
+                                    queueFile,
+                                    taskProcessType,
+                                    settings,
+                                    encodingOptions
+                                )
                             }
 
                             mediaProcessor.isSuccessful = true
@@ -239,5 +179,129 @@ class ProcessLauncher(
                 onProcessingStateChange(false)
             }
         }
+    }
+
+    private suspend fun runFileTask(
+        mediaProcessor: MediaProcessor,
+        queueFile: QueueFile,
+        processType: ProcessType,
+        settings: SettingsRepository.OverallSettings,
+        encodingOptions: Map<String, String>
+    ) {
+        when (processType) {
+            ProcessType.ImageSR -> {
+                mediaProcessor.processSuperResolution(
+                    Models.REAL_A3_2,
+                    settings.vulkanDevice,
+                    1,
+                    queueFile.path,
+                    queueFile.path.parent!!
+                )
+            }
+
+            ProcessType.VideoSR -> {
+                check(mediaProcessor.extractFrames()) { "Failed to extract frames" }
+                mediaProcessor.processSuperResolution(
+                    Models.REAL_A3_2,
+                    settings.vulkanDevice,
+                    settings.upscaleThread
+                )
+                check(
+                    mediaProcessor.encodeToVideo(
+                        options = encodingOptions
+                    ) { this.upscaledFrameDir }
+                ) { "Failed to encode video" }
+            }
+
+            ProcessType.VideoFI -> {
+                val originalFrameRate = mediaProcessor.detectInputFrameRate()
+                    ?: error("Failed to detect input frame rate")
+                check(mediaProcessor.extractFrames()) { "Failed to extract frames" }
+                runInterpolationPipeline(mediaProcessor, settings)
+                check(
+                    mediaProcessor.encodeToVideo(
+                        originalFrameRate * 2,
+                        options = encodingOptions
+                    ) { this.inferredFrameDir }
+                ) { "Failed to encode video" }
+            }
+
+            ProcessType.VideoSRFI -> {
+                val originalFrameRate = mediaProcessor.detectInputFrameRate()
+                    ?: error("Failed to detect input frame rate")
+                check(mediaProcessor.extractFrames()) { "Failed to extract frames" }
+                runInterpolationAndSuperResolutionPipeline(mediaProcessor, settings)
+                check(
+                    mediaProcessor.encodeToVideo(
+                        originalFrameRate * 2,
+                        options = encodingOptions
+                    ) { this.upscaledFrameDir }
+                ) { "Failed to encode video" }
+            }
+        }
+    }
+
+    private suspend fun runFrameSequenceTask(
+        mediaProcessor: MediaProcessor,
+        processType: ProcessType,
+        settings: SettingsRepository.OverallSettings
+    ) {
+        check(mediaProcessor.prepareFramesFromDirectory()) {
+            "Failed to prepare frame sequence from ${mediaProcessor.sourcePath}"
+        }
+
+        val finishDir: MediaProcessor.() -> okio.Path = when (processType) {
+            ProcessType.ImageSR,
+            ProcessType.VideoSR -> {
+                mediaProcessor.processSuperResolution(
+                    Models.REAL_A3_2,
+                    settings.vulkanDevice,
+                    settings.upscaleThread
+                )
+                MediaProcessor::upscaledFrameDir
+            }
+
+            ProcessType.VideoFI -> {
+                runInterpolationPipeline(mediaProcessor, settings)
+                MediaProcessor::inferredFrameDir
+            }
+
+            ProcessType.VideoSRFI -> {
+                runInterpolationAndSuperResolutionPipeline(mediaProcessor, settings)
+                MediaProcessor::upscaledFrameDir
+            }
+        }
+
+        check(mediaProcessor.exportFramesToDirectory(finishDir) != null) {
+            "Failed to export frame sequence output"
+        }
+    }
+
+    private suspend fun runInterpolationPipeline(
+        mediaProcessor: MediaProcessor,
+        settings: SettingsRepository.OverallSettings
+    ) {
+        check(mediaProcessor.renumberToOdd(MediaProcessor::originFrameDir)) {
+            "Failed to renumber frames"
+        }
+        mediaProcessor.inferLeftFrames(
+            Models.RIFE4_26,
+            settings.vulkanDevice,
+            settings.inferThread
+        )
+    }
+
+    private suspend fun runInterpolationAndSuperResolutionPipeline(
+        mediaProcessor: MediaProcessor,
+        settings: SettingsRepository.OverallSettings
+    ) {
+        runInterpolationPipeline(mediaProcessor, settings)
+        mediaProcessor.processSuperResolution(
+            Models.REAL_A3_2,
+            settings.vulkanDevice,
+            settings.upscaleThread,
+            originFrameDir = mediaProcessor.inferredFrameDir,
+            upscaledFrameDir = mediaProcessor.upscaledFrameDir
+        )
     }
 }
