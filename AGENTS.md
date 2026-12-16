@@ -166,18 +166,15 @@ is modularized into discrete screens backed by specialized domain services:
 #### 2. `HomeScreen()` ([`HomeScreen.kt`](./shared/src/commonMain/kotlin/io/github/sor2171/superframevision/ui/screens/HomeScreen.kt))
 
 - **Responsibilities & Functionality**:
-    - The main input dashboard and job dispatch screen.
-    - Provides a welcome banner and media ingestion targets: supports drag-and-drop file imports
-      (`dragAndDropTarget`) and native file chooser dialogs.
-    - Offers a segmented button control (`SingleChoiceSegmentedButtonRow`) to toggle between
-      processing modes (`ProcessType`: `ImageSR`, `VideoSR`, `VideoFI`, `VideoSRFI`).
-    - Displays the pending job queue (`queueFileList`) in an editable scroll list (`ScrollColumn`),
-      allowing individual item deletion.
-    - Hosts the primary execution trigger button with animated color transitions, switching between
-      starting a queue job and stopping active tasks.
+    - The main input dashboard and job dispatch screen with a compact top-to-bottom layout:
+      - `HomeHeaderRow`: Compact welcome banner paired with a dashed drag-and-drop zone (`dragAndDropTarget`) for adding individual files or batch-importing media files when a folder is dropped (`listSortedVideoFiles` / `listSortedImageFiles`).
+      - `HomeToolbar`: Integrates file picking, frame-sequence folder picking, and the `SingleChoiceSegmentedButtonRow` mode selector (`ProcessType`: `ImageSR`, `VideoSR`, `VideoFI`, `VideoSRFI`).
+      - Pending job queue (`OutlinedCard` + `ScrollColumn` of `QueueItemCard`): Shows a file/folder icon, single-line ellipsized path (`TextOverflow.Ellipsis`), clickable per-item `ProcessType` badge, and remove button. Clicking an item's badge enters editing mode so clicking a mode button in `HomeToolbar` updates that item's `processType`.
+      - Bottom action bar: Shows editing/ready hints alongside `StartStopButton` with animated color transitions to start or cancel queue execution.
 - **Services & Repositories Utilized**:
     - `ProcessLauncher`: Initiates (`start()`) or aborts (`cancel()`) the queue execution pipeline.
-    - `FileKit`: Facilitates multi-file picking for incoming media tasks.
+    - `FileKit`: Facilitates multi-file picking (`filePickerLauncher`) and frame-sequence folder picking (`directoryPickerLauncher`).
+    - `FileUtils`: Expands dragged folders into naturally sorted media files.
 
 #### 3. `ProcessScreen()` ([`ProcessScreen.kt`](./shared/src/commonMain/kotlin/io/github/sor2171/superframevision/ui/screens/ProcessScreen.kt))
 
@@ -233,13 +230,17 @@ is modularized into discrete screens backed by specialized domain services:
 
 ### 6.2 Core Domain Services Reference
 
-- **`ProcessLauncher`**: Top-level job queue manager; orchestrates batch tasks, caches reuse
-  checking, and dispatches processing sessions.
+- **`ProcessLauncher`**: Top-level job queue manager; dispatches each `QueueFile` using its own
+  `processType` (`runFileTask` for files and `runFrameSequenceTask` for frame-sequence folders),
+  verifies cache reuse via `getFileHeadTailHash` / `getDirectoryContentHash`, and manages execution
+  sessions.
     - Key methods: `start()`, `cancel()`
-- **`MediaProcessor`**: High-level media processing coordinator; integrates frame extraction, frame
-  rate probing, renumbering, AI inference, and video encoding inside a disposable session.
-    - Key methods: `createSession()`, `extractFrames()`, `processSuperResolution()`,
-      `inferLeftFrames()`, `encodeToVideo()`
+- **`MediaProcessor`**: High-level media processing coordinator; integrates frame extraction,
+  frame-sequence directory staging/export, frame rate probing, renumbering, AI inference, and video
+  encoding inside a disposable session.
+    - Key methods: `createSession()`, `extractFrames()`, `prepareFramesFromDirectory()`,
+      `processSuperResolution()`, `inferLeftFrames()`, `encodeToVideo()`,
+      `exportFramesToDirectory()`
     - Subordinate engines:
         - **`NcnnRunner`**: Native NCNN AI inference engine; manages Vulkan GPU devices and executes
           Real-ESRGAN and RIFE (frame interpolation) models.
@@ -251,9 +252,12 @@ is modularized into discrete screens backed by specialized domain services:
 - **`SettingsRepository`**: StateFlow-backed repository for application settings persistence using
   JSON serialization.
     - Key methods / properties: `settings`, `load()`, `save()`
-- **`FileUtils`**: Okio-based file system utilities for cache clearing, file copying/moving, and log
-  exporting.
-    - Key methods: `clearTmp()`, `write()`, `isSameFile()`
+- **`FileUtils`**: Okio-based file system utilities for cache clearing, file copying/moving, image
+  staging conversion, natural filename sorting, collision-safe `output` directory resolution,
+  directory fingerprinting, and log exporting.
+    - Key methods / helpers: `clearTmp()`, `write()`, `convertImageToJpg()`, `isSameFile()`,
+      `getDirectoryContentHash()`, `naturalCompare()`, `listSortedImageFiles()`,
+      `listSortedVideoFiles()`, `resolveUniqueDirectory()`
 
 ---
 

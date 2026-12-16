@@ -9,6 +9,14 @@ It also aims to offer as many options as possible and a visually appealing and e
 It includes a solution that encapsulates the NCNN library and implements model loading, tiled
 inference, and coroutine-based execution.
 
+## Features
+
+- **Multi-Mode AI Processing**: Supports Image Super-Resolution (Image SR), Video Super-Resolution (Video SR), Video Frame Interpolation (Video FI with scene-cut detection), and combined Video SR & FI.
+- **Frame Sequence Folder Processing**: Import an image frame sequence folder via the **Frame Sequence** button on the Home screen (supports PNG, JPG/JPEG, WEBP, BMP, TIFF, etc. in natural filename order), run SR / FI / SR&FI, and export the processed JPG sequence into an automatically created collision-safe `output` directory inside the source folder (`output`, `output_1`, `output_2`, ...).
+- **Flexible Queue & Batch Import**: Supports multi-file selection, drag-and-drop files, and dropping a folder to batch-import its media files; each queue item displays its own processing mode at the trailing edge (with long paths ellipsized) and can be updated individually by clicking its mode badge and selecting a new mode from the toolbar.
+- **Resumable Tasks & Live Console**: Computes file head/tail hashes and frame-sequence directory fingerprints to resume interrupted tasks from cached intermediate frames, with live progress, ETA estimation, and exportable console logs.
+- **Configurable Pipeline & UI**: Customize working cache directory, SR/FI worker threads, Vulkan GPU / CPU compute device, output video format/codec/quality/directory, and Material You dynamic theme colors.
+
 ## Supported Platforms
 
 |         | X64 | Arm64 |
