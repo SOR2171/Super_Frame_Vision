@@ -64,6 +64,14 @@ val targetPlatform = run {
     }
 }
 
+val sfvGradleProps = providers.gradlePropertiesPrefixedBy("sfv.")
+val sfvSystemProps = providers.systemPropertiesPrefixedBy("sfv.")
+
+tasks.withType<Test>().configureEach {
+    systemProperties(sfvGradleProps.get())
+    systemProperties(sfvSystemProps.get())
+}
+
 tasks.withType<ProcessResources>().configureEach {
     when (targetPlatform) {
         "windows" -> {
