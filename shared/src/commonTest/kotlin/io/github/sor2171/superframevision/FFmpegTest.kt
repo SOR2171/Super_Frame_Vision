@@ -5,8 +5,14 @@ import kotlin.test.Test
 
 class FFmpegTest {
 
+    private val ffmpegArgs by lazy {
+        TestParams.splitArgs(
+            TestParams.string("sfv.ffmpeg.args", "SFV_FFMPEG_ARGS", "-encoders")
+        )
+    }
+
     @Test
     fun FFmpegVersion() {
-        println(FFmpegRunner.execute("-encoders"))
+        println(FFmpegRunner.execute(*ffmpegArgs))
     }
 }
